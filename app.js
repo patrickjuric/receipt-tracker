@@ -1,9 +1,15 @@
-// ---- State ----
-let receipts = JSON.parse(localStorage.getItem('receipts') || '[]');
+// ---- Supabase client ----
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+// ---- Name setup ----
+// Each person sets their name once on first open — shows on shared receipt list
+let myName = localStorage.getItem('myName');
+if (!myName) {
+  myName = (window.prompt('Enter your name (shows on the shared list):') || 'Unknown').trim();
+  localStorage.setItem('myName', myName);
+}
 
 // ---- DOM refs ----
-const viewHome     = document.getElementById('view-home');
-const viewReview   = document.getElementById('view-review');
 const overlay      = document.getElementById('overlay');
 const overlayMsg   = document.getElementById('overlay-msg');
 const cameraInput  = document.getElementById('camera-input');
@@ -21,6 +27,9 @@ function showView(id) {
   window.scrollTo(0, 0);
 }
 
+// Refresh list whenever the app comes back into focus (picks up partner's scans)
+window.addEventListener('focus', loadReceipts);
+
 // ---- Scan flow ----
 document.getElementById('btn-scan').addEventListener('click', () => cameraInput.click());
 
@@ -32,102 +41,100 @@ cameraInput.addEventListener('change', async (e) => {
 });
 
 async function handleImage(file) {
-  // Show image preview immediately
-  const objectUrl = URL.createObjectURL(file);
-  previewImg.src = objectUrl;
-
-  // Show processing overlay
-  overlayMsg.textContent = 'Reading receipt\u2026';
-  overlay.classList.remove('hidden');
+  previewImg.src = URL.createObjectURL(file);
+  showOverlay('Resizing image\u2026');
 
   try {
-    const { data: { text } } = await Tesseract.recognize(file, 'eng', {
-      logger: m => {
-        if (m.status === 'recognizing text') {
-          overlayMsg.textContent = `Reading\u2026 ${Math.round(m.progress * 100)}%`;
-        }
-      }
+    const resized  = await resizeImage(file);
+    const base64   = await fileToBase64(resized);
+
+    showOverlay('Reading receipt\u2026');
+
+    const { data, error } = await db.functions.invoke('parse-receipt', {
+      body: { imageBase64: base64 }
     });
-    const parsed = parseReceipt(text);
-    fieldStore.value = parsed.store;
-    fieldDate.value  = parsed.date;
-    fieldTotal.value = parsed.total;
-    fieldItems.value = parsed.items;
+
+    if (error) throw error;
+
+    fieldStore.value = data.store || '';
+    fieldDate.value  = data.date  || '';
+    fieldTotal.value = data.total || '';
+    fieldItems.value = Array.isArray(data.items) ? data.items.join('\n') : (data.items || '');
+
   } catch (err) {
-    console.error('OCR error:', err);
-    // Let user fill in fields manually
+    console.error('Receipt read error:', err);
     fieldStore.value = '';
     fieldDate.value  = '';
     fieldTotal.value = '';
     fieldItems.value = '';
+    alert('Could not read the receipt automatically. Fill in the details manually and tap Save.');
   } finally {
-    overlay.classList.add('hidden');
+    hideOverlay();
     showView('view-review');
   }
 }
 
-// ---- Receipt text parsing ----
-function parseReceipt(raw) {
-  const lines = raw.split('\n').map(l => l.trim()).filter(Boolean);
+// ---- Image resize (keeps file small before sending to API) ----
+function resizeImage(file, maxDim = 1500) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const scale  = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width  = Math.round(img.width  * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      canvas.toBlob(resolve, 'image/jpeg', 0.88);
+    };
+    img.src = url;
+  });
+}
 
-  // Store name: first line that looks like text (not a number / address)
-  const store = lines.find(l => l.length >= 3 && /[a-zA-Z]{3,}/.test(l)) || '';
-
-  // Date: various formats — MM/DD/YY(YY), DD-MM-YYYY, etc.
-  let date = '';
-  const dateRe = /\b(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})\b/;
-  const dm = raw.match(dateRe);
-  if (dm) {
-    const year = dm[3].length === 2 ? '20' + dm[3] : dm[3];
-    // Assume MM/DD/YYYY format (most common in US receipts)
-    date = `${year}-${dm[1].padStart(2, '0')}-${dm[2].padStart(2, '0')}`;
-  }
-
-  // Total: find the biggest labeled dollar amount
-  let total = '';
-  const totalRe = /(?:grand\s+total|total\s+due|amount\s+due|balance\s+due|total)[^$\d\n]*\$?\s*(\d{1,4}\.\d{2})/i;
-  const tm = raw.match(totalRe);
-  if (tm) {
-    total = tm[1];
-  } else {
-    // Fallback: largest dollar amount in the text
-    const amounts = [...raw.matchAll(/\$?\b(\d{1,4}\.\d{2})\b/g)].map(m => parseFloat(m[1]));
-    if (amounts.length) total = Math.max(...amounts).toFixed(2);
-  }
-
-  // Items: lines that look like "Description  $X.XX" or "Description  X.XX"
-  const skipRe = /total|subtotal|tax|change|cash|credit|debit|balance|savings|discount|tender|payment|due|paid/i;
-  const itemRe = /^(.{3,40}?)\s{2,}\$?(\d{1,4}\.\d{2})\s*$/;
-  const itemLines = [];
-  for (const line of lines) {
-    const m = line.match(itemRe);
-    if (m && !skipRe.test(m[1])) {
-      itemLines.push(`${m[1].trim()}  $${m[2]}`);
-    }
-  }
-
-  return { store, date, total, items: itemLines.join('\n') };
+function fileToBase64(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(',')[1]);
+    reader.readAsDataURL(file);
+  });
 }
 
 // ---- Save ----
-document.getElementById('btn-save').addEventListener('click', () => {
-  const receipt = {
-    id:    Date.now(),
-    store: fieldStore.value.trim() || 'Unknown Store',
-    date:  fieldDate.value,
-    total: fieldTotal.value ? parseFloat(fieldTotal.value).toFixed(2) : '',
-    items: fieldItems.value.trim(),
-  };
-  receipts.unshift(receipt);
-  persist();
-  renderList();
+document.getElementById('btn-save').addEventListener('click', async () => {
+  showOverlay('Saving\u2026');
+  const { error } = await db.from('receipts').insert([{
+    scanned_by: myName,
+    store:      fieldStore.value.trim() || 'Unknown Store',
+    date:       fieldDate.value  || null,
+    total:      fieldTotal.value ? parseFloat(fieldTotal.value) : null,
+    items:      fieldItems.value.trim() || null,
+  }]);
+  hideOverlay();
+
+  if (error) {
+    console.error('Save error:', error);
+    alert('Could not save. Check your connection and try again.');
+    return;
+  }
+  await loadReceipts();
   showView('view-home');
 });
 
 document.getElementById('btn-back').addEventListener('click', () => showView('view-home'));
 
-// ---- List rendering ----
-function renderList() {
+// ---- Load & render ----
+async function loadReceipts() {
+  const { data, error } = await db
+    .from('receipts')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) { console.error('Load error:', error); return; }
+  renderList(data || []);
+}
+
+function renderList(receipts) {
   if (receipts.length === 0) {
     receiptsList.innerHTML = '<div class="empty-state">No receipts yet.<br>Tap <strong>Scan Receipt</strong> to add one.</div>';
     return;
@@ -135,42 +142,44 @@ function renderList() {
   receiptsList.innerHTML = receipts.map(r => `
     <div class="receipt-card">
       <div class="card-info">
-        <div class="store">${esc(r.store)}</div>
-        <div class="date">${fmtDate(r.date)}</div>
+        <div class="store">${esc(r.store || '—')}</div>
+        <div class="date">${fmtDate(r.date)}${r.scanned_by ? ` &middot; ${esc(r.scanned_by)}` : ''}</div>
         ${r.items ? `<div class="item-count">${r.items.split('\n').filter(Boolean).length} items</div>` : ''}
       </div>
       <div class="card-right">
-        <span class="card-total">${r.total ? '$' + r.total : '—'}</span>
-        <button class="btn-delete" data-id="${r.id}" title="Delete">&times;</button>
+        <span class="card-total">${r.total != null ? '$' + Number(r.total).toFixed(2) : '—'}</span>
+        ${r.scanned_by === myName
+          ? `<button class="btn-delete" data-id="${r.id}" title="Delete">&times;</button>`
+          : '<span style="width:24px"></span>'}
       </div>
     </div>
   `).join('');
 
   receiptsList.querySelectorAll('.btn-delete').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       if (confirm('Delete this receipt?')) {
-        receipts = receipts.filter(r => r.id !== Number(btn.dataset.id));
-        persist();
-        renderList();
+        await db.from('receipts').delete().eq('id', Number(btn.dataset.id));
+        await loadReceipts();
       }
     });
   });
 }
 
 // ---- CSV export ----
-document.getElementById('btn-export').addEventListener('click', exportCSV);
+document.getElementById('btn-export').addEventListener('click', async () => {
+  showOverlay('Preparing export\u2026');
+  const { data } = await db.from('receipts').select('*').order('date', { ascending: false });
+  hideOverlay();
 
-function exportCSV() {
-  if (receipts.length === 0) {
-    alert('No receipts to export yet.');
-    return;
-  }
+  if (!data || data.length === 0) { alert('No receipts to export.'); return; }
+
   const rows = [
-    ['Date', 'Store', 'Total', 'Items'],
-    ...receipts.map(r => [
+    ['Date', 'Store', 'Total', 'Scanned By', 'Items'],
+    ...data.map(r => [
       r.date  || '',
       r.store || '',
-      r.total ? '$' + r.total : '',
+      r.total != null ? '$' + Number(r.total).toFixed(2) : '',
+      r.scanned_by || '',
       r.items ? r.items.replace(/\n/g, ' | ') : ''
     ])
   ];
@@ -182,51 +191,36 @@ function exportCSV() {
   const url  = URL.createObjectURL(blob);
   const name = `groceries-${new Date().toISOString().slice(0, 10)}.csv`;
 
-  // iOS Safari doesn't support the download attribute — open in new tab instead
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
   if (isIOS) {
     window.open(url, '_blank');
   } else {
     const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
   }
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-}
+});
 
-// ---- Helpers ----
-function persist() {
-  localStorage.setItem('receipts', JSON.stringify(receipts));
-}
+// ---- Overlay helpers ----
+function showOverlay(msg) { overlayMsg.textContent = msg; overlay.classList.remove('hidden'); }
+function hideOverlay()    { overlay.classList.add('hidden'); }
 
+// ---- Misc helpers ----
 function esc(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
-
 function fmtDate(dateStr) {
   if (!dateStr) return '—';
   try {
-    return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', {
-      month: 'short', day: 'numeric', year: 'numeric'
-    });
-  } catch {
-    return dateStr;
-  }
+    return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  } catch { return dateStr; }
 }
 
-// ---- Service worker registration ----
+// ---- Service worker ----
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
-  });
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 }
 
 // ---- Init ----
-renderList();
+loadReceipts();

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <!-- Background -->
+  <rect width="192" height="192" rx="38" fill="#2d6a4f"/>
+  <!-- Receipt body -->
+  <rect x="44" y="28" width="104" height="130" rx="6" fill="white"/>
+  <!-- Lines on receipt -->
+  <rect x="58" y="50" width="76" height="7" rx="3.5" fill="#2d6a4f" opacity="0.25"/>
+  <rect x="58" y="68" width="76" height="7" rx="3.5" fill="#2d6a4f" opacity="0.25"/>
+  <rect x="58" y="86" width="52" height="7" rx="3.5" fill="#2d6a4f" opacity="0.25"/>
+  <!-- Total line (bold) -->
+  <rect x="58" y="112" width="76" height="9" rx="4.5" fill="#2d6a4f"/>
+  <!-- Zigzag bottom of receipt -->
+  <path d="M44 158 L55 146 L66 158 L77 146 L88 158 L99 146 L110 158 L121 146 L132 158 L143 146 L148 152" stroke="white" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,193 @@
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --green: #2d6a4f;
+  --green-light: #40916c;
+  --bg: #f4f6f4;
+  --surface: #ffffff;
+  --text: #1a1a1a;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+  --shadow: 0 1px 6px rgba(0,0,0,0.08);
+  --radius: 12px;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100dvh;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+/* ---- Views ---- */
+.view { display: none; flex-direction: column; min-height: 100dvh; }
+.view.active { display: flex; }
+
+/* ---- Header ---- */
+header {
+  background: var(--green);
+  color: white;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  gap: 12px;
+}
+
+header h1 { font-size: 1.15rem; font-weight: 700; flex: 1; text-align: center; }
+
+.btn-header {
+  background: rgba(255,255,255,0.15);
+  border: none;
+  color: white;
+  font-size: 0.85rem;
+  padding: 6px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  min-width: 72px;
+}
+.btn-header:active { background: rgba(255,255,255,0.25); }
+
+.btn-save {
+  background: white;
+  border: none;
+  color: var(--green);
+  font-size: 0.9rem;
+  font-weight: 700;
+  padding: 6px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.btn-save:active { opacity: 0.8; }
+
+/* ---- Scan button ---- */
+.scan-area {
+  display: flex;
+  justify-content: center;
+  padding: 28px 20px 20px;
+}
+
+.btn-scan {
+  background: var(--green);
+  color: white;
+  border: none;
+  padding: 16px 36px;
+  border-radius: 50px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 4px 18px rgba(45,106,79,0.35);
+  transition: transform 0.1s, box-shadow 0.1s;
+}
+.btn-scan:active { transform: scale(0.96); box-shadow: 0 2px 8px rgba(45,106,79,0.2); }
+
+/* ---- Receipts list ---- */
+.receipts-list { padding: 0 14px 40px; flex: 1; }
+
+.empty-state {
+  text-align: center;
+  color: var(--muted);
+  padding: 52px 20px;
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.receipt-card {
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin-bottom: 10px;
+  box-shadow: var(--shadow);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card-info .store { font-weight: 600; font-size: 0.97rem; }
+.card-info .date { font-size: 0.82rem; color: var(--muted); margin-top: 2px; }
+.card-info .item-count { font-size: 0.78rem; color: #bbb; margin-top: 2px; }
+
+.card-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.card-total { font-weight: 700; font-size: 1rem; color: var(--green); }
+
+.btn-delete {
+  background: none;
+  border: none;
+  color: #ccc;
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.btn-delete:active { color: #e57373; }
+
+/* ---- Review form ---- */
+.review-form { padding: 20px 16px; display: flex; flex-direction: column; gap: 16px; }
+
+.field { display: flex; flex-direction: column; gap: 6px; }
+
+.field label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.field label .hint { font-weight: 400; text-transform: none; letter-spacing: 0; }
+
+.field input,
+.field textarea {
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 1rem;
+  font-family: inherit;
+  color: var(--text);
+  background: var(--surface);
+  transition: border-color 0.15s;
+  width: 100%;
+}
+.field input:focus,
+.field textarea:focus { outline: none; border-color: var(--green-light); }
+.field textarea { resize: vertical; }
+
+/* ---- Receipt preview image ---- */
+.preview-wrap { padding: 4px 16px 36px; }
+.preview-wrap img { width: 100%; border-radius: var(--radius); box-shadow: var(--shadow); display: block; }
+
+/* ---- Processing overlay ---- */
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  gap: 18px;
+  z-index: 100;
+  font-size: 1rem;
+}
+.overlay.hidden { display: none; }
+
+.spinner {
+  width: 46px;
+  height: 46px;
+  border: 4px solid rgba(255,255,255,0.3);
+  border-top-color: white;
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
